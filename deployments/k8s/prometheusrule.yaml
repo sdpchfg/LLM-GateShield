@@ -1,0 +1,78 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: llm-gateshield-alerts
+  namespace: llm-gateshield
+spec:
+  groups:
+    - name: llm-gateshield.rules
+      rules:
+        - alert: LLMGateShieldHighErrorRate
+          expr: |
+            sum(rate(llm_upstream_errors_total[5m])) / clamp_min(sum(rate(llm_requests_total[5m])), 1) > 0.05
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: LLM-GateShield 上游错误率过高
+            description: 最近 10 分钟上游错误率超过 5%，需要检查供应商、模型路由、网络和密钥状态。
+
+        - alert: LLMGateShieldHighP95Latency
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(llm_request_latency_seconds_bucket[5m]))) > 10
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: LLM-GateShield P95 延迟过高
+            description: 最近 10 分钟 P95 请求延迟超过 10 秒，需要检查上游模型延迟、限流和实例资源。
+
+        - alert: LLMGateShieldPolicyBlocksSpike
+          expr: |
+            sum(increase(llm_requests_blocked_total[15m])) > 20
+          for: 5m
+          labels:
+            severity: info
+          annotations:
+            summary: LLM-GateShield 拦截量突增
+            description: 最近 15 分钟安全策略拦截数超过 20 次，需要检查是否存在异常调用或策略误伤。
+
+        - alert: LLMGateShieldAuthFailuresSpike
+          expr: |
+            sum(increase(llm_auth_failures_total[15m])) > 20
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: LLM-GateShield 认证失败突增
+            description: 最近 15 分钟认证失败次数超过 20 次，需要检查密钥泄露、错误客户端或扫描流量。
+
+        - alert: LLMGateShieldRateLimitRejectionsSpike
+          expr: |
+            sum(increase(llm_rate_limit_rejections_total[15m])) > 30
+          for: 5m
+          labels:
+            severity: info
+          annotations:
+            summary: LLM-GateShield 限流拒绝突增
+            description: 最近 15 分钟限流拒绝次数超过 30 次，需要检查客户端流量是否超过容量规划。
+
+        - alert: LLMGateShieldUpstreamRetrySpike
+          expr: |
+            sum(increase(llm_upstream_retries_total[15m])) > 20
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: LLM-GateShield 上游重试突增
+            description: 最近 15 分钟上游重试次数超过 20 次，需要检查超时、5xx、网络抖动或上游限流。
+
+        - alert: LLMGateShieldCircuitOpen
+          expr: |
+            sum(increase(llm_circuit_open_rejections_total[5m])) > 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: LLM-GateShield 熔断器已打开
+            description: 最近 5 分钟出现熔断拒绝，请立即检查对应 route 的上游健康状态和错误率。

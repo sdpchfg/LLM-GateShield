@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-gateshield
+  namespace: llm-gateshield
+  labels:
+    app: llm-gateshield
+spec:
+  selector:
+    app: llm-gateshield
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

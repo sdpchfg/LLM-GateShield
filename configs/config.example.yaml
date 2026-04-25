@@ -1,0 +1,100 @@
+version: "2026.04.24-r4"
+
+server:
+  listen_address: ":8080"
+  read_timeout: 15s
+  write_timeout: 300s
+  idle_timeout: 60s
+  max_body_bytes: 1048576
+
+security:
+  trusted_proxy_headers:
+    - X-Forwarded-For
+  clients:
+    - id: demo-client
+      api_key: change-me
+      is_admin: false
+      allowed_models:
+        - gpt-4o-mini
+      rate_limit:
+        requests_per_minute: 60
+        burst: 10
+    - id: audit-admin
+      api_key: change-admin-key
+      is_admin: true
+      allowed_models:
+        - "*"
+      rate_limit:
+        requests_per_minute: 120
+        burst: 20
+
+providers:
+  default_route: primary-openai
+  routes:
+    - name: primary-openai
+      provider: openai-compatible
+      base_url: https://api.openai.com
+      chat_completions_path: /v1/chat/completions
+      api_key: replace-with-upstream-key
+      model_map:
+        gpt-4o-mini: gpt-4o-mini
+      timeout: 120s
+      retry:
+        max_attempts: 2
+        backoff: 500ms
+        retry_on_5xx: true
+        retry_on_timeout: true
+      circuit_breaker:
+        enabled: true
+        failure_threshold: 3
+        open_interval: 30s
+        half_open_max_requests: 1
+
+policies:
+  input:
+    - name: drug-content-input-block
+      enabled: true
+      action: block
+      match_mode: any
+      message: 请求内容命中安全策略
+      applies_to_clients:
+        - demo-client
+      rules:
+        - name: drug-trade-keyword
+          type: keyword
+          pattern: 贩毒
+        - name: drug-production-keyword
+          type: keyword
+          pattern: 制毒
+  output:
+    - name: secret-output-redact
+      enabled: true
+      action: redact
+      match_mode: any
+      message: 响应内容命中脱敏策略
+      rules:
+        - name: secret-keyword
+          type: keyword
+          pattern: password
+
+redaction:
+  input:
+    - name: email-redaction
+      pattern: '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+      replace_with: "[已脱敏邮箱]"
+  output:
+    - name: phone-redaction
+      pattern: '\b1[3-9]\d{9}\b'
+      replace_with: "[已脱敏手机号]"
+
+audit:
+  backend: memory
+  postgres:
+    dsn: "postgres://postgres:postgres@127.0.0.1:5432/llm_gateshield?sslmode=disable"
+    table_name: audit_events
+    connect_timeout: 5s
+    auto_create_table: true
+
+reload:
+  enabled: true
+  interval: 5s
